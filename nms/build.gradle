@@ -1,7 +1,11 @@
 dependencies {
     // https://hub.spigotmc.org/stash/projects/SPIGOT/repos/spigot
-    // Spigot 26.x publishes a Mojang-mapped jar directly (no remapper needed).
-    implementation "org.spigotmc:spigot:$remapMcVersion"
+    implementation "org.spigotmc:spigot:${requiresMinecraft}-R0.1-SNAPSHOT"
 
     implementation project(':core')
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
 }

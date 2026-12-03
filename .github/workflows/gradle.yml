@@ -35,14 +35,14 @@ jobs:
 
       # https://github.com/gradle/gradle-build-action
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v6.2.0
+        uses: gradle/actions/setup-gradle@v6.4.1
         with:
           gradle-version: wrapper
           cache-overwrite-existing: true
 
       # https://github.com/actions/setup-java
       - name: Setup JDK 17
-        uses: actions/setup-java@v5.7.0
+        uses: actions/setup-java@v6.3.0
         with:
           distribution: temurin
           java-version: 17
@@ -50,7 +50,7 @@ jobs:
           architecture: x64
 
       - name: Setup JDK 21
-        uses: actions/setup-java@v5.7.0
+        uses: actions/setup-java@v6.3.0
         with:
           distribution: temurin
           java-version: 21
@@ -58,7 +58,7 @@ jobs:
           architecture: x64
 
       - name: Setup JDK 25
-        uses: actions/setup-java@v5.7.0
+        uses: actions/setup-java@v6.3.0
         with:
           distribution: temurin
           java-version: 25
@@ -68,15 +68,24 @@ jobs:
       - name: Configure Git
         run: git config --global user.name "Github Actions" && git config --global user.email "actions@github.com"
 
+      # https://github.com/nick-fields/retry
       - name: Prepare dependencies
-        run: ./gradlew validateLibraryLoaderDeps prepareDependencies --no-daemon
+        uses: nick-fields/retry@v4.0.0
+        with:
+          max_attempts: 2
+          timeout_minutes: 6
+          command: ./gradlew validateLibraryLoaderDeps prepareDependencies --no-daemon
 
       - name: Build project
-        run: ./gradlew build --no-daemon
+        uses: nick-fields/retry@v4.0.0
+        with:
+          max_attempts: 2
+          timeout_minutes: 1
+          command: ./gradlew build --no-daemon
 
       # https://github.com/actions/upload-artifact
       - name: Upload build artifact
-        uses: actions/upload-artifact@v7.0.1
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: UltraCosmetics
           path: build/libs/UltraCosmetics-*.jar

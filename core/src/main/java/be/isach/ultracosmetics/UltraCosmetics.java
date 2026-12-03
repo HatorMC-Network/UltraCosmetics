@@ -51,6 +51,7 @@ import java.io.*;
 import java.net.URL;
 import java.nio.file.Files;
 import java.util.*;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -432,10 +433,10 @@ public class UltraCosmetics extends JavaPlugin {
      */
     @Override
     public void onDisable() {
-        shutdown();
+        shutdown(false);
     }
 
-    public void shutdown() {
+    public void shutdown(boolean schedulerAvailable) {
         // Prepare for re-enable
         HandlerList.unregisterAll(this);
         getScheduler().cancelAllTasks();
@@ -445,22 +446,34 @@ public class UltraCosmetics extends JavaPlugin {
             return;
         }
 
-        for (Player player : Bukkit.getOnlinePlayers()) {
-            if (InventoryViewHelper.getTopInventory(player).getHolder() instanceof CosmeticsInventoryHolder) {
-                player.closeInventory();
+        Consumer<Player> closeInv = p -> {
+            if (InventoryViewHelper.getTopInventory(p).getHolder() instanceof CosmeticsInventoryHolder) {
+                p.closeInventory();
             }
+
+        };
+        try {
+            for (Player player : Bukkit.getOnlinePlayers()) {
+                if (schedulerAvailable) {
+                    getScheduler().runAtEntity(player, t -> closeInv.accept(player));
+                } else {
+                    closeInv.accept(player);
+                }
+            }
+        } catch (Throwable ignored) {
+            // Prone to failure in some circumstances
         }
+
+        playerManager.dispose();
 
         if (mySqlConnectionManager != null && mySqlConnectionManager.success()) {
             mySqlConnectionManager.shutdown();
         }
-
-        playerManager.dispose();
     }
 
     public void reload() {
         getLogger().info("Shutting down...");
-        shutdown();
+        shutdown(true);
         CosmeticType.removeAllTypes();
         getLogger().info("Starting up...");
         start(false);
