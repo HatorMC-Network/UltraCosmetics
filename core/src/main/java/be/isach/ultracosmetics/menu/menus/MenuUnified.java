@@ -26,6 +26,7 @@ import be.isach.ultracosmetics.menu.buttons.RenamePetButton;
 import be.isach.ultracosmetics.menu.buttons.ToggleGadgetsButton;
 import be.isach.ultracosmetics.menu.buttons.ToggleMorphSelfViewButton;
 import be.isach.ultracosmetics.menu.buttons.UnifiedPageButton;
+import be.isach.ultracosmetics.menu.buttons.VirtualCategoryIconButton;
 import be.isach.ultracosmetics.menu.buttons.VirtualCategorySelectorButton;
 import be.isach.ultracosmetics.player.UltraPlayer;
 import be.isach.ultracosmetics.util.ItemFactory;
@@ -65,6 +66,16 @@ public class MenuUnified extends Menu {
             28, 29, 30, 31, 32, 33, 34,
             37, 38, 39, 40, 41, 42, 43,
     };
+    // Same grid shifted one column right, used when virtual categories have an Icon:
+    // column 0 holds the icons and column 1 the category buttons.
+    private static final int[] ICON_LAYOUT_CONTENT_SLOTS = {
+            11, 12, 13, 14, 15, 16, 17,
+            20, 21, 22, 23, 24, 25, 26,
+            29, 30, 31, 32, 33, 34, 35,
+            38, 39, 40, 41, 42, 43, 44,
+    };
+    // Slot 46 is taken by the category button of a bottom-left icon in the icon layout.
+    private static final int ICON_LAYOUT_PREV_PAGE_SLOT = 47;
     private static final int ITEMS_PER_PAGE = CONTENT_SLOTS.length;
     // Suit sets use their own 6-wide layout (skipping the center column, which the
     // description occupies) spanning the whole-equip row plus the 4 piece rows.
@@ -78,12 +89,27 @@ public class MenuUnified extends Menu {
     private final Component title = MessageManager.getMessage("Menu.Unified.Title");
     private final List<VirtualCategory> virtualCategories;
     private final boolean showScrollUp;
+    private final boolean iconLayout;
+    private final Map<VirtualCategory, VirtualCategoryIconButton> iconButtons = new HashMap<>();
 
     public MenuUnified(UltraCosmetics ultraCosmetics) {
         super("main", ultraCosmetics);
         this.virtualCategories = VirtualCategory.loadFromConfig();
         this.showScrollUp = SettingsManager.getConfig()
                 .getBoolean("Categories.Unified-Menu.Show-Scroll-Up", true);
+        boolean anyIcon = false;
+        for (VirtualCategory virtual : virtualCategories) {
+            if (virtual.getIcon() == null) continue;
+            anyIcon = true;
+            // Lore (incl. conflicts) never changes at runtime, so build each icon once.
+            iconButtons.put(virtual, new VirtualCategoryIconButton(this, virtual,
+                    virtual.findConflicts(virtualCategories)));
+        }
+        this.iconLayout = anyIcon;
+    }
+
+    private int[] virtualContentSlots() {
+        return iconLayout ? ICON_LAYOUT_CONTENT_SLOTS : CONTENT_SLOTS;
     }
 
     private boolean useVirtual() {
@@ -324,7 +350,13 @@ public class MenuUnified extends Menu {
 
     private void putVirtualCategorySelectors(Inventory inventory, UltraPlayer player) {
         for (VirtualCategory virtual : virtualCategories) {
-            putItem(inventory, virtual.getSlot(), new VirtualCategorySelectorButton(this, virtual), player);
+            VirtualCategoryIconButton icon = iconButtons.get(virtual);
+            if (icon == null) {
+                putItem(inventory, virtual.getSlot(), new VirtualCategorySelectorButton(this, virtual), player);
+                continue;
+            }
+            putItem(inventory, virtual.getSlot(), icon, player);
+            putItem(inventory, virtual.getSlot() + 1, new VirtualCategorySelectorButton(this, virtual), player);
         }
     }
 
@@ -391,10 +423,11 @@ public class MenuUnified extends Menu {
         for (CosmeticType<?> type : virtual.getCosmetics()) {
             if (!isHidden(player, type)) visible.add(type);
         }
+        int[] slots = virtualContentSlots();
         int start = ITEMS_PER_PAGE * (page - 1);
         for (int i = 0; i < ITEMS_PER_PAGE && start + i < visible.size(); i++) {
             CosmeticButton button = CosmeticButton.fromType(visible.get(start + i), player, ultraCosmetics);
-            putItem(inventory, CONTENT_SLOTS[i], button, player);
+            putItem(inventory, slots[i], button, player);
         }
     }
 
@@ -424,7 +457,8 @@ public class MenuUnified extends Menu {
                            int page, int maxPages) {
         if (clearTargets != null && !clearTargets.isEmpty()) {
             if (page > 1) {
-                putItem(inventory, PREV_PAGE_SLOT, new UnifiedPageButton(this, false), player);
+                int prevSlot = iconLayout && useVirtual() ? ICON_LAYOUT_PREV_PAGE_SLOT : PREV_PAGE_SLOT;
+                putItem(inventory, prevSlot, new UnifiedPageButton(this, false), player);
             }
             if (page < maxPages) {
                 putItem(inventory, NEXT_PAGE_SLOT, new UnifiedPageButton(this, true), player);

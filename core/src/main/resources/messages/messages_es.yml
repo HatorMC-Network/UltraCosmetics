@@ -139,6 +139,9 @@ Menu:
     Description: |-
       <gray>Click en una categoria de la izquierda
       <gray>para ver sus cosmeticos aqui.
+    Conflicts:
+      Header: <red>⚠ Se desactiva si equipas:
+      Line: '<dark_gray>  • <gray><category>'
   Misc:
     Button:
       Previous-Page: <bold><red>Pagina Anterior

@@ -48,10 +48,12 @@ public class VirtualCategory {
     private final List<CosmeticType<?>> cosmetics;
     private final Set<Category> coveredCategories;
     private final Map<Integer, ExtraButton> extras;
+    private final XMaterial icon;
+    private final List<String> lore;
 
     private VirtualCategory(String id, String displayName, int slot, XMaterial itemOverride,
                             List<CosmeticType<?>> cosmetics, Set<Category> coveredCategories,
-                            Map<Integer, ExtraButton> extras) {
+                            Map<Integer, ExtraButton> extras, XMaterial icon, List<String> lore) {
         this.id = id;
         this.displayName = displayName;
         this.slot = slot;
@@ -59,6 +61,48 @@ public class VirtualCategory {
         this.cosmetics = cosmetics;
         this.coveredCategories = coveredCategories;
         this.extras = extras;
+        this.icon = icon;
+        this.lore = lore;
+    }
+
+    /**
+     * @return the item shown at {@link #getSlot()} to identify the category (the category
+     *         button then moves one slot to the right), or {@code null} if no icon is configured.
+     */
+    public XMaterial getIcon() {
+        return icon;
+    }
+
+    /**
+     * @return extra lore lines for the icon, raw (MiniMessage or legacy codes). Never null.
+     */
+    public List<String> getLore() {
+        return lore;
+    }
+
+    /**
+     * Built-in categories that share the player's head slot: equipping one removes the others
+     * (see {@code ArmorCosmetic#onEquip}).
+     */
+    private static final Set<Category> HEAD_SLOT = EnumSet.of(Category.HATS, Category.EMOTES, Category.SUITS_HELMET);
+
+    /**
+     * Returns the other virtual categories whose cosmetics can't be active at the same time
+     * as this one's. Two virtual categories clash when they draw from the same built-in
+     * category (only one cosmetic per built-in category can be equipped, e.g. a "cape" and
+     * a "trail" that are both particle effects) or when both use the head slot.
+     */
+    public List<VirtualCategory> findConflicts(List<VirtualCategory> all) {
+        List<VirtualCategory> conflicts = new ArrayList<>();
+        for (VirtualCategory other : all) {
+            if (other == this) continue;
+            if (!Collections.disjoint(coveredCategories, other.coveredCategories)
+                    || (!Collections.disjoint(coveredCategories, HEAD_SLOT)
+                        && !Collections.disjoint(other.coveredCategories, HEAD_SLOT))) {
+                conflicts.add(other);
+            }
+        }
+        return conflicts;
     }
 
     public Map<Integer, ExtraButton> getExtras() {
@@ -144,7 +188,26 @@ public class VirtualCategory {
 
             Map<Integer, ExtraButton> extras = parseExtras(entry, key);
 
-            result.add(new VirtualCategory(key, displayName, slot, itemOverride, resolved, covered, extras));
+            XMaterial icon = null;
+            if (entry.isString("Icon")) {
+                icon = ItemFactory.getNullableXMaterialFromConfig(
+                        "Categories.Unified-Menu.Virtual-Categories." + key + ".Icon");
+                if (icon != null && slot % 9 == 8) {
+                    warn("Virtual category '" + key + "' has an Icon but its Slot " + slot
+                            + " is in the last column, so the category button has no room to its right. Ignoring the icon.");
+                    icon = null;
+                }
+            }
+            List<String> lore;
+            if (entry.isList("Lore")) {
+                lore = entry.getStringList("Lore");
+            } else if (entry.isString("Lore")) {
+                lore = List.of(entry.getString("Lore").split("\n"));
+            } else {
+                lore = Collections.emptyList();
+            }
+
+            result.add(new VirtualCategory(key, displayName, slot, itemOverride, resolved, covered, extras, icon, lore));
         }
         return result;
     }
