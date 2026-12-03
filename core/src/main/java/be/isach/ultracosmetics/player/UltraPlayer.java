@@ -427,7 +427,7 @@ public class UltraPlayer {
         }
         cosmeticsProfile.setPetName(petType, name);
         if (hasCosmetic(Category.PETS)) {
-            ((Pet) getCosmetic(Category.PETS)).updateName();
+            ((Pet) getCosmetic(Category.PETS)).rename();
         }
     }
 
