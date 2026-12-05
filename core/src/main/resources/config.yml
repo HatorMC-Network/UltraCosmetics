@@ -115,6 +115,14 @@ Categories:
     #     Cosmetics:
     #       - frog
     #       - cat
+    #     # Icon (optional): item shown at Slot to identify the category; the
+    #     # category button moves one slot to the right and the cosmetics grid
+    #     # shifts one column. Its lore lists the other categories that can't be
+    #     # active at the same time (same built-in category or head slot).
+    #     Icon: BONE
+    #     # Lore (optional): extra description lines for the icon.
+    #     Lore:
+    #       - '<gray>Te acompañan a todos lados'
     #     # Extras: extra buttons placed at the given slot for this virtual
     #     # category only. Supported values: renamepet, togglegadgets,
     #     # togglemorphselfview, clear.

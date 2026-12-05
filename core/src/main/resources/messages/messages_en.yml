@@ -139,6 +139,9 @@ Menu:
     Description: |-
       <gray>Click a category on the left
       <gray>to see its cosmetics here.
+    Conflicts:
+      Header: <red>⚠ Gets removed if you equip:
+      Line: '<dark_gray>  • <gray><category>'
   Misc:
     Button:
       Previous-Page: <bold><red>Previous Page
