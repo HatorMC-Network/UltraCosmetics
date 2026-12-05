@@ -192,7 +192,13 @@ public class VirtualCategory {
             if (entry.isString("Icon")) {
                 icon = ItemFactory.getNullableXMaterialFromConfig(
                         "Categories.Unified-Menu.Virtual-Categories." + key + ".Icon");
-                if (icon != null && slot % 9 == 8) {
+                // parseItem() returns null for unknown or unsupported materials, which would
+                // break the whole menu every time it is opened.
+                if (icon == null || !icon.isSupported()) {
+                    warn("Virtual category '" + key + "' has an invalid Icon '" + entry.getString("Icon")
+                            + "'. Ignoring the icon.");
+                    icon = null;
+                } else if (slot % 9 == 8) {
                     warn("Virtual category '" + key + "' has an Icon but its Slot " + slot
                             + " is in the last column, so the category button has no room to its right. Ignoring the icon.");
                     icon = null;
