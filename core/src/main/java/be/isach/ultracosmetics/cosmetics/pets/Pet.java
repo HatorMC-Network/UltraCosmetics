@@ -360,6 +360,53 @@ public class Pet extends EntityCosmetic<PetType, Mob> implements Updatable {
         }
     }
 
+    /**
+     * Applies a renamed pet's name and makes sure players already watching the pet see it.
+     * <p>
+     * Some Folia forks (reported on Canvas) don't push metadata changes to players that are
+     * already tracking the entity; the new name only showed up after re-tracking (relog or
+     * walking away and back). Hiding and re-showing the name-carrying entity forces a fresh
+     * spawn packet with the full, updated metadata.
+     */
+    public void rename() {
+        if (entity == null) {
+            return;
+        }
+        getUltraCosmetics().getScheduler().runAtEntity(entity, task -> {
+            if (entity == null || !entity.isValid()) {
+                return;
+            }
+            updateName();
+            if (!showName) {
+                return;
+            }
+            Entity nameHolder = armorStand != null ? armorStand : entity;
+            for (Player viewer : nameHolder.getTrackedBy()) {
+                // Re-spawning the vehicle client-side would visually unseat its rider.
+                if (nameHolder.getPassengers().contains(viewer)) {
+                    continue;
+                }
+                resendEntityTo(viewer, nameHolder);
+            }
+        });
+    }
+
+    private void resendEntityTo(Player viewer, Entity target) {
+        UltraCosmetics plugin = getUltraCosmetics();
+        // Player visibility must be changed on the viewer's own thread on Folia.
+        plugin.getScheduler().runAtEntity(viewer, hideTask -> {
+            if (!viewer.isOnline() || !target.isValid()) {
+                return;
+            }
+            viewer.hideEntity(plugin, target);
+            plugin.getScheduler().runAtEntityLater(viewer, () -> {
+                if (viewer.isOnline() && target.isValid()) {
+                    viewer.showEntity(plugin, target);
+                }
+            }, 2);
+        });
+    }
+
     @Override
     public void onUpdate() {
         if (SettingsManager.getConfig().getBoolean("Pets-Drop-Items")) {
