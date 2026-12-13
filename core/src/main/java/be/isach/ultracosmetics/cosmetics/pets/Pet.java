@@ -41,6 +41,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -70,7 +71,15 @@ public class Pet extends EntityCosmetic<PetType, Mob> implements Updatable {
     // This is required because the pet may become briefly invalid while teleporting.
     private int invalidBypassTicks = 0;
 
-    private Mob airlift;
+    // Written on the pet's own thread (see doAirlift) but read by onClear(), which can run elsewhere.
+    private volatile Mob airlift;
+
+    // True while an airlift update is queued on the pet's scheduler, so a lagging region
+    // doesn't pile up one task per Pet#run() call.
+    private final AtomicBoolean airliftTaskPending = new AtomicBoolean(false);
+
+    // Set once the pet is cleared, so a queued airlift update doesn't spawn a ghast afterwards.
+    private volatile boolean cleared = false;
 
     private int leashReattachTicks = 0;
 
@@ -226,61 +235,130 @@ public class Pet extends EntityCosmetic<PetType, Mob> implements Updatable {
         }
 
         if (SettingsManager.getConfig().getBoolean("Airlift-Pets")) {
-            doAirlift();
+            scheduleAirlift();
         }
 
         onUpdate();
     }
 
-    protected void doAirlift() {
-        // If a mob can already fly, they don't need an airlift
-        if (!XEntityType.HAPPY_GHAST.isSupported() || entity.getAttribute(FLYING_SPEED) != null) {
+    /**
+     * Pet#run() ticks on the owner's thread, but the pet (and its airlift) can be in another
+     * region on Folia, e.g. when the owner flies away. Read the owner's state here, where it is
+     * owned, and hand the rest to the pet's own scheduler.
+     */
+    private void scheduleAirlift() {
+        if (!XEntityType.HAPPY_GHAST.isSupported()) {
             return;
         }
-        if (airlift != null) {
-            if (!getPlayer().isFlying()) {
+        // Nothing to start or stop: skip scheduling a task every run.
+        boolean ownerFlying = getPlayer().isFlying();
+        if (!ownerFlying && airlift == null) {
+            return;
+        }
+        if (!airliftTaskPending.compareAndSet(false, true)) {
+            return;
+        }
+        Mob pet = entity;
+        getUltraCosmetics().getScheduler().runAtEntityWithFallback(pet, task -> {
+            try {
+                // The pet may have been cleared or respawned (world change) while queued.
+                if (!cleared && pet == entity && pet.isValid()) {
+                    doAirlift(ownerFlying);
+                }
+            } finally {
+                airliftTaskPending.set(false);
+            }
+        }, () -> airliftTaskPending.set(false));
+    }
+
+    /**
+     * Must run on the thread that owns {@link #entity}.
+     */
+    protected void doAirlift(boolean ownerFlying) {
+        // If a mob can already fly, they don't need an airlift
+        if (entity.getAttribute(FLYING_SPEED) != null) {
+            return;
+        }
+        Mob currentAirlift = airlift;
+        if (currentAirlift != null) {
+            if (!ownerFlying) {
                 entity.setLeashHolder(null);
-                AIRLIFT_POOF.spawn(airlift.getLocation());
-                removeEntitySafe(airlift);
+                removeAirlift(currentAirlift);
                 airlift = null;
             } else if (!entity.isLeashed()) {
                 if (leashReattachTicks == 0) {
                     leashReattachTicks = 2;
                 } else if (--leashReattachTicks == 0) {
-                    entity.setLeashHolder(airlift);
+                    // Only re-leash when the airlift is in our region. If it isn't, both the pet and
+                    // the airlift teleport to the owner on their own and we retry on a later run.
+                    if (currentAirlift.isValid()
+                            && getUltraCosmetics().getScheduler().isOwnedByCurrentRegion(currentAirlift)) {
+                        entity.setLeashHolder(currentAirlift);
+                    } else {
+                        leashReattachTicks = 0;
+                    }
                 }
             }
             return;
         }
 
-        if (!getPlayer().isFlying()) {
+        if (!ownerFlying) {
             return;
         }
 
-        airlift = EntitySpawningManager.withBypass(() ->
+        // Spawned at the pet's location, so it starts out in the pet's (current) region.
+        Mob newAirlift = EntitySpawningManager.withBypass(() ->
                 (Mob) entity.getWorld().spawnEntity(entity.getLocation(), XEntityType.HAPPY_GHAST.get())
         );
-        entity.setLeashHolder(airlift);
-        AIRLIFT_POOF.spawn(airlift.getLocation());
-        airlift.getAttribute(FLYING_SPEED).setBaseValue(0.2);
-        airlift.getAttribute(XAttribute.SCALE.get()).setBaseValue(0.2);
-        airlift.setRemoveWhenFarAway(false);
-        airlift.setPersistent(false);
+        if (newAirlift == null) {
+            // Spawn refused by another plugin; try again on a later run.
+            return;
+        }
+        entity.setLeashHolder(newAirlift);
+        AIRLIFT_POOF.spawn(newAirlift.getLocation());
+        newAirlift.getAttribute(FLYING_SPEED).setBaseValue(0.2);
+        newAirlift.getAttribute(XAttribute.SCALE.get()).setBaseValue(0.2);
+        newAirlift.setRemoveWhenFarAway(false);
+        newAirlift.setPersistent(false);
         Material harness = ItemFactory.randomFromTag(Tag.ITEMS_HARNESSES);
-        airlift.getEquipment().setItem(EquipmentSlot.BODY, new ItemStack(harness));
-        airlift.setMetadata("Pet", new FixedMetadataValue(getUltraCosmetics(), "UltraCosmetics"));
-        EntityBrain brain = clearPathfinders(airlift);
-        brain.getGoalAI().put(new PetPathfinder(airlift, getPlayer(), 5, 20, -5), 0);
+        newAirlift.getEquipment().setItem(EquipmentSlot.BODY, new ItemStack(harness));
+        newAirlift.setMetadata("Pet", new FixedMetadataValue(getUltraCosmetics(), "UltraCosmetics"));
+        EntityBrain brain = clearPathfinders(newAirlift);
+        brain.getGoalAI().put(new PetPathfinder(newAirlift, getPlayer(), 5, 20, -5), 0);
+        airlift = newAirlift;
+        // onClear() may have run on another thread while we were spawning it.
+        if (cleared) {
+            airlift = null;
+            entity.setLeashHolder(null);
+            newAirlift.remove();
+        }
+    }
+
+    /**
+     * Shows the poof and removes the airlift on the airlift's own thread,
+     * since it can be in a different region than the pet.
+     */
+    private void removeAirlift(Mob airlift) {
+        getUltraCosmetics().getScheduler().runAtEntity(airlift, t -> {
+            AIRLIFT_POOF.spawn(airlift.getLocation());
+            airlift.remove();
+        });
     }
 
     @Override
     protected void onClear() {
-        if (airlift != null) {
-            if (entity != null) {
-                entity.setLeashHolder(null);
-            }
-            removeEntitySafe(airlift);
+        cleared = true;
+        Mob currentAirlift = airlift;
+        if (currentAirlift != null) {
             airlift = null;
+            Mob pet = entity;
+            // onClear() can run on any thread: unleash on the pet's own thread. This is queued
+            // before removeEntity() below, so it runs before the pet is removed. While disabling,
+            // the pet is removed right away below, so there's nothing to unleash.
+            if (pet != null && getUltraCosmetics().isEnabled()) {
+                getUltraCosmetics().getScheduler().runAtEntity(pet, t -> pet.setLeashHolder(null));
+            }
+            removeEntitySafe(currentAirlift);
         }
 
         // Remove Armor Stand.
