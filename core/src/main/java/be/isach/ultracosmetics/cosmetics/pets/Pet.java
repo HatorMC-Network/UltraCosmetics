@@ -263,7 +263,7 @@ public class Pet extends EntityCosmetic<PetType, Mob> implements Updatable {
             try {
                 // The pet may have been cleared or respawned (world change) while queued.
                 if (!cleared && pet == entity && pet.isValid()) {
-                    doAirlift(ownerFlying);
+                    doAirlift(pet, ownerFlying);
                 }
             } finally {
                 airliftTaskPending.set(false);
@@ -272,20 +272,28 @@ public class Pet extends EntityCosmetic<PetType, Mob> implements Updatable {
     }
 
     /**
-     * Must run on the thread that owns {@link #entity}.
+     * Must run on the thread that owns {@code pet}. Uses the parameter instead of {@link #entity},
+     * which the owner's thread can set to null at any time (see onClear).
      */
-    protected void doAirlift(boolean ownerFlying) {
+    protected void doAirlift(Mob pet, boolean ownerFlying) {
         // If a mob can already fly, they don't need an airlift
-        if (entity.getAttribute(FLYING_SPEED) != null) {
+        if (pet.getAttribute(FLYING_SPEED) != null) {
             return;
         }
         Mob currentAirlift = airlift;
+        if (currentAirlift != null && currentAirlift.getWorld() != pet.getWorld()) {
+            // The owner changed worlds: the pet was respawned but the airlift stayed behind.
+            removeEntitySafe(currentAirlift);
+            airlift = null;
+            currentAirlift = null;
+            leashReattachTicks = 0;
+        }
         if (currentAirlift != null) {
             if (!ownerFlying) {
-                entity.setLeashHolder(null);
+                pet.setLeashHolder(null);
                 removeAirlift(currentAirlift);
                 airlift = null;
-            } else if (!entity.isLeashed()) {
+            } else if (!pet.isLeashed()) {
                 if (leashReattachTicks == 0) {
                     leashReattachTicks = 2;
                 } else if (--leashReattachTicks == 0) {
@@ -293,7 +301,7 @@ public class Pet extends EntityCosmetic<PetType, Mob> implements Updatable {
                     // the airlift teleport to the owner on their own and we retry on a later run.
                     if (currentAirlift.isValid()
                             && getUltraCosmetics().getScheduler().isOwnedByCurrentRegion(currentAirlift)) {
-                        entity.setLeashHolder(currentAirlift);
+                        pet.setLeashHolder(currentAirlift);
                     } else {
                         leashReattachTicks = 0;
                     }
@@ -308,13 +316,13 @@ public class Pet extends EntityCosmetic<PetType, Mob> implements Updatable {
 
         // Spawned at the pet's location, so it starts out in the pet's (current) region.
         Mob newAirlift = EntitySpawningManager.withBypass(() ->
-                (Mob) entity.getWorld().spawnEntity(entity.getLocation(), XEntityType.HAPPY_GHAST.get())
+                (Mob) pet.getWorld().spawnEntity(pet.getLocation(), XEntityType.HAPPY_GHAST.get())
         );
         if (newAirlift == null) {
             // Spawn refused by another plugin; try again on a later run.
             return;
         }
-        entity.setLeashHolder(newAirlift);
+        pet.setLeashHolder(newAirlift);
         AIRLIFT_POOF.spawn(newAirlift.getLocation());
         newAirlift.getAttribute(FLYING_SPEED).setBaseValue(0.2);
         newAirlift.getAttribute(XAttribute.SCALE.get()).setBaseValue(0.2);
@@ -329,7 +337,7 @@ public class Pet extends EntityCosmetic<PetType, Mob> implements Updatable {
         // onClear() may have run on another thread while we were spawning it.
         if (cleared) {
             airlift = null;
-            entity.setLeashHolder(null);
+            pet.setLeashHolder(null);
             newAirlift.remove();
         }
     }
