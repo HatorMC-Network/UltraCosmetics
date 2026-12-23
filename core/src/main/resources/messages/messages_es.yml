@@ -140,7 +140,7 @@ Menu:
       <gray>Click en una categoria de la izquierda
       <gray>para ver sus cosmeticos aqui.
     Conflicts:
-      Header: <red>⚠ Se desactiva si equipas:
+      Header: '<red>⚠ Se desactiva si equipas:'
       Line: '<dark_gray>  • <gray><category>'
   Misc:
     Button:
@@ -1881,7 +1881,7 @@ Region-Disabled: <prefix> <bold><red>Cosmetics esta desactivado en este area!
 Region-Disabled-Category: <prefix> <bold><red><category> cosmetics estan desactivados en este area!
 Disabled-Command-Message: <prefix> <bold><red>No puedes usar este comando cuando tienes ese cosmetics equipado!
 Not-Allowed-In-Vanish: <prefix> <bold><red>No puedes usar ese comando mientras estes Vanish!
-Cosmetic-Deferred-In-Vanish: <prefix> <yellow>Estas en vanish: tu cosmetico se activara cuando salgas de el.
+Cosmetic-Deferred-In-Vanish: '<prefix> <yellow>Estas en vanish: tu cosmetico se activara cuando salgas de el.'
 Too-Long: Demasiado largo, inténtelo de nuevo
 Cannot-Disable-Gadgets: <prefix> <bold><red>No puedes deshabilitar gadgets.
 Must-Remove:
